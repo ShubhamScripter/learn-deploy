@@ -1,0 +1,56 @@
+# ============================================================================
+# CI = Continuous Integration. This is the GATE.
+# It runs on every push and every pull request. It does NOT deploy anything.
+# Its only job is to answer: "is this code safe to ship?"
+# ============================================================================
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  test:
+    name: Lint, test and build the image
+    runs-on: ubuntu-latest
+
+    steps:
+      # GitHub gives you a blank Ubuntu machine. Step 1 is always: get the code.
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm' # caches ~/.npm between runs so installs are fast
+
+      # `npm ci` (not `npm install`) = install exactly what the lockfile says.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      # Building the image in CI catches "it works on my machine" problems:
+      # a missing file, a bad COPY path, a broken Dockerfile.
+      # We build but do NOT push -- this workflow never touches AWS.
+      - name: Build the Docker image
+        run: docker build -t learn-deploy:ci .
+
+      # Prove the built image actually starts and answers requests. A green
+      # unit test suite does not guarantee the container boots.
+      - name: Smoke-test the container
+        run: |
+          docker run -d --name ci-test -p 3000:3000 learn-deploy:ci
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:3000/healthz; then
+              echo "container is healthy"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "container never became healthy. Logs:"
+          docker logs ci-test
+          exit 1

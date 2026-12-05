@@ -1,0 +1,17 @@
+# docker-compose is for LOCAL development only. It is a convenience wrapper
+# around the same `docker build` / `docker run` commands, so you do not have to
+# retype long flags. AWS does not use this file -- there, ECS plays its role.
+services:
+  api:
+    build:
+      context: .
+      args:
+        APP_VERSION: local-compose
+    ports:
+      # host:container -- traffic to localhost:3000 is forwarded into the
+      # container's port 3000.
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+    restart: unless-stopped

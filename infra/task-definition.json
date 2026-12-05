@@ -1,0 +1,60 @@
+{
+  "_comment": "An ECS TASK DEFINITION is the AWS equivalent of a `docker run` command, written as JSON. It says: which image, how much CPU/RAM, which port, which env vars, where logs go. ECS reads it and runs your container on managed servers (Fargate = you never touch a server). Replace every <PLACEHOLDER> below.",
+
+  "family": "learn-deploy",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+
+  "cpu": "256",
+  "memory": "512",
+
+  "_comment_roles": "executionRoleArn = the role ECS itself uses to pull your image from ECR and write logs. taskRoleArn (optional) = the role YOUR CODE uses to call AWS APIs like S3. Two different things; confusing them is the classic beginner error.",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsTaskExecutionRole",
+
+  "containerDefinitions": [
+    {
+      "name": "api",
+      "_comment_image": "CI rewrites this line on every deploy to point at the newly built image tag.",
+      "image": "<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/learn-deploy:latest",
+      "essential": true,
+
+      "portMappings": [
+        {
+          "containerPort": 3000,
+          "protocol": "tcp"
+        }
+      ],
+
+      "environment": [
+        { "name": "NODE_ENV", "value": "production" },
+        { "name": "PORT", "value": "3000" }
+      ],
+
+      "_comment_secrets": "Real secrets are NEVER put in `environment`. They go in AWS Secrets Manager or SSM Parameter Store and are referenced like this, so they never appear in the image, in git, or in the console:",
+      "secrets": [],
+
+      "_comment_health": "ECS runs this inside the container. Combined with the load balancer health check, it is what makes a bad deploy roll back instead of going live.",
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 10
+      },
+
+      "_comment_logs": "Anything the container prints to stdout lands in CloudWatch Logs. This is why src/app.js logs to stdout instead of a file.",
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/learn-deploy",
+          "awslogs-region": "<REGION>",
+          "awslogs-stream-prefix": "ecs",
+          "awslogs-create-group": "true"
+        }
+      }
+    }
+  ]
+}

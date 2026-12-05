@@ -1,0 +1,18 @@
+# Anything listed here is NOT sent to the Docker daemon during a build.
+# Keeping this file tight makes builds faster and images smaller & safer.
+node_modules
+npm-debug.log
+.git
+.github
+.gitignore
+Dockerfile
+docker-compose.yml
+docs
+infra
+scripts
+test
+.env
+.env.*
+*.md
+coverage
+.DS_Store

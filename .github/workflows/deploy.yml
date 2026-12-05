@@ -1,0 +1,105 @@
+# ============================================================================
+# CD = Continuous Deployment. This is the DELIVERY half.
+# It runs only when code lands on `main`, and only after CI has passed.
+#
+# The whole pipeline in one line:
+#   push to main -> test -> build image -> push to ECR -> tell ECS to roll out
+#
+# No AWS passwords are stored anywhere. See the OIDC note below.
+# ============================================================================
+name: Deploy to AWS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {} # lets you also trigger it by hand from the Actions tab
+
+# These two lines are what make passwordless AWS auth work.
+# `id-token: write` lets GitHub mint a short-lived identity token that AWS
+# trusts via an OIDC provider. You create an IAM role that says "GitHub Actions
+# running in MY repo may assume me". No access keys ever live in GitHub.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_REPOSITORY: learn-deploy
+  ECS_CLUSTER: learn-deploy-cluster
+  ECS_SERVICE: learn-deploy-service
+  CONTAINER_NAME: api
+
+jobs:
+  deploy:
+    name: Build, push and deploy
+    runs-on: ubuntu-latest
+    # `environment` can require a human to click Approve before this runs.
+    # That turns Continuous Deployment into Continuous Delivery.
+    # environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      # Never deploy untested code, even from main.
+      - run: npm ci
+      - run: npm test
+
+      - name: Get temporary AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          # Store this in GitHub: Settings -> Secrets and variables -> Actions
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image
+        id: build
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          # Tag with the git SHA, never only with `latest`. A unique tag per
+          # commit is what makes a rollback possible: you can always point ECS
+          # back at the previous SHA.
+          TAG=${GITHUB_SHA::7}
+          IMAGE="$REGISTRY/$ECR_REPOSITORY:$TAG"
+
+          docker build \
+            --platform linux/amd64 \
+            --build-arg APP_VERSION="$TAG" \
+            -t "$IMAGE" \
+            -t "$REGISTRY/$ECR_REPOSITORY:latest" .
+
+          docker push "$IMAGE"
+          docker push "$REGISTRY/$ECR_REPOSITORY:latest"
+
+          # Hand the full image URI to the next step.
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      # A task definition is immutable. To deploy you create a NEW revision
+      # that differs only in the image tag. This action does that rewrite.
+      - name: Put the new image into the task definition
+        id: task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: infra/task-definition.json
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ steps.build.outputs.image }}
+
+      - name: Deploy to ECS and wait for it to be stable
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def.outputs.task-definition }}
+          service: ${{ env.ECS_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          # Block until the new tasks are healthy. If they never go healthy,
+          # this step FAILS and ECS keeps the old version serving traffic.
+          # That is an automatic rollback, and it is why health checks matter.
+          wait-for-service-stability: true

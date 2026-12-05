@@ -1,0 +1,17 @@
+{
+  "name": "learn-deploy",
+  "version": "1.0.0",
+  "description": "A tiny Node/Express API for learning Docker, AWS and CI/CD",
+  "main": "src/server.js",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}
