@@ -28,6 +28,7 @@ RUN npm ci --omit=dev
 
 # Now copy the application source.
 COPY src ./src
+COPY src/does-not-exist ./
 
 # ---------- Stage 2: runtime ----------
 FROM node:22-alpine AS runtime
