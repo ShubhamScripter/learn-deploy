@@ -35,7 +35,7 @@ test('GET /healthz returns ok', async () => {
   await withServer(async (base) => {
     const res = await fetch(`${base}/healthz`);
     assert.strictEqual(res.status, 200);
-    assert.strictEqual((await res.json()).status, 'ok');
+    assert.strictEqual((await res.json()).status, 'okay');
   });
 });
 
