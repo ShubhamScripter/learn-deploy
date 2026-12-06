@@ -35,7 +35,18 @@ jobs:
     runs-on: ubuntu-latest
     # `environment` can require a human to click Approve before this runs.
     # That turns Continuous Deployment into Continuous Delivery.
-    # environment: production
+    #
+    # The job is PAUSED here until a required reviewer approves it in the
+    # Actions tab. Nothing below runs -- no AWS credentials are even minted.
+    # `url` is cosmetic: GitHub shows it as a link on the deployment card
+    # and on the repo's Environments page, so you can jump to the live app.
+    #
+    # NOTE: this gate sits in front of the WHOLE job, so the build happens
+    # after approval, not before. See the comment at the bottom of this file
+    # for the two-job split that builds first and gates only the rollout.
+    environment:
+      name: production
+      url: http://learn-deploy-alb-123456789.ap-south-1.elb.amazonaws.com
 
     steps:
       - uses: actions/checkout@v4
@@ -103,3 +114,34 @@ jobs:
           # this step FAILS and ECS keeps the old version serving traffic.
           # That is an automatic rollback, and it is why health checks matter.
           wait-for-service-stability: true
+# ============================================================================
+# NEXT STEP (not wired up yet): gate only the rollout, not the build.
+#
+# Right now `environment: production` pauses the whole job, so the image is
+# only built AFTER a human approves. That wastes the reviewer's time: they
+# approve blind, and then wait to find out whether the build even compiles.
+#
+# The better shape is two jobs:
+#
+#   jobs:
+#     build:
+#       runs-on: ubuntu-latest
+#       outputs:
+#         image: ${{ steps.build.outputs.image }}
+#       steps: [checkout, test, OIDC, ECR login, build+push]
+#       # no `environment:` -- this runs immediately, unapproved
+#
+#     deploy:
+#       needs: build              # waits for build to finish AND succeed
+#       runs-on: ubuntu-latest
+#       environment:              # the gate moves down here
+#         name: production
+#       steps: [checkout, OIDC, render task-def, deploy to ECS]
+#       # uses ${{ needs.build.outputs.image }} as the image URI
+#
+# Now the reviewer sees a green build and a real image tag before deciding,
+# and the image is already sitting in ECR either way -- so approving is fast.
+# `needs:` is also why the two jobs each need their own checkout and OIDC
+# step: every job gets a fresh, empty VM. Nothing carries over except the
+# values you explicitly declare in `outputs`.
+# ============================================================================

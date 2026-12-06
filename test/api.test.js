@@ -73,3 +73,15 @@ test('unknown routes return 404', async () => {
     assert.strictEqual((await fetch(`${base}/nope`)).status, 404);
   });
 });
+
+test('GET /api/info returns server details', async () => {
+  await withServer(async (base) => {
+    const res = await fetch(`${base}/api/info`);
+    assert.strictEqual(res.status, 200);
+
+    const body = await res.json();
+    assert.ok(body.node.startsWith('v'), 'node version hona chahiye');
+    assert.strictEqual(typeof body.uptimeSeconds, 'number');
+    assert.strictEqual(typeof body.memoryMB, 'number');
+  });
+});

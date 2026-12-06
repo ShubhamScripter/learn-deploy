@@ -48,6 +48,17 @@ function createApp() {
     res.status(200).json({ status: 'ok', uptimeSeconds: Math.round(process.uptime()) });
   });
 
+    // Server ki jaankari. Debugging ke kaam aata hai.
+  app.get('/api/info', (req, res) => {
+    res.json({
+      version: config.version,
+      env: config.env,
+      node: process.version,
+      uptimeSeconds: Math.round(process.uptime()),
+      memoryMB: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
+    });
+  });
+
   app.use('/api/notes', notesRouter);
 
   app.use((req, res) => {
